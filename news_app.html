@@ -1,0 +1,503 @@
+<!DOCTYPE html>
+<html lang="en">
+
+  <head>
+    <meta charset="UTF-8">
+    <title>news testbot</title>
+    
+
+  </head>
+    
+  <body>
+  <!DOCTYPE html>
+<html lang="ja">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Glassmorphism News App</title>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;700&family=Noto+Sans+JP:wght@300;400;700&display=swap" rel="stylesheet">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- LeafletJS for Map -->
+    <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin=""/>
+    <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin=""></script>
+    <style>
+        /* カーボンファイバー背景 */
+        body {
+            font-family: 'Inter', 'Noto Sans JP', sans-serif;
+            background-color: #1a1a1a;
+            background-image:
+                linear-gradient(45deg, #2a2a2a 25%, transparent 25%),
+                linear-gradient(-45deg, #2a2a2a 25%, transparent 25%),
+                linear-gradient(45deg, transparent 75%, #2a2a2a 75%),
+                linear-gradient(-45deg, transparent 75%, #2a2a2a 75%);
+            background-size: 20px 20px;
+            background-position: 0 0, 0 10px, 10px -10px, -10px 0px;
+            color: #f0f0f0;
+            overflow: hidden;
+        }
+
+        /* グラスモーフィズムパネル */
+        .glass-panel {
+            background: rgba(255, 255, 255, 0.05);
+            backdrop-filter: blur(12px);
+            -webkit-backdrop-filter: blur(12px);
+            border-radius: 1.5rem; /* 24px */
+            border: 1px solid rgba(255, 255, 255, 0.1);
+            box-shadow: 0 8px 32px 0 rgba(0, 0, 0, 0.37);
+            transition: all 0.3s ease;
+            overflow-y: auto; /* Ensure content scrolls within the panel */
+        }
+
+        /* フェードイン・アウト用クラス */
+        .fade-in { animation: fadeIn 0.8s ease-in-out forwards; }
+        .fade-out { animation: fadeOut 0.8s ease-in-out forwards; }
+
+        @keyframes fadeIn {
+            from { opacity: 0; transform: translateY(10px); }
+            to { opacity: 1; transform: translateY(0); }
+        }
+        @keyframes fadeOut {
+            from { opacity: 1; transform: translateY(0); }
+            to { opacity: 0; transform: translateY(-10px); }
+        }
+        
+        /* スクロールバーのスタイル */
+        .custom-scrollbar::-webkit-scrollbar { width: 8px; }
+        .custom-scrollbar::-webkit-scrollbar-track { background: rgba(255, 255, 255, 0.05); border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.2); border-radius: 10px; }
+        .custom-scrollbar::-webkit-scrollbar-thumb:hover { background: rgba(255, 255, 255, 0.3); }
+
+        /* 地震アラート用スタイル */
+        #earthquake-alert {
+            position: fixed;
+            top: 0;
+            left: 0;
+            width: 100%;
+            height: 100%;
+            background: rgba(10, 10, 10, 0.8);
+            backdrop-filter: blur(10px);
+            z-index: 1000;
+            display: none; /* Initially hidden */
+            opacity: 0;
+            transition: opacity 0.5s ease-in-out;
+        }
+        #earthquake-alert.visible { display: grid; opacity: 1; }
+        .map-container { background-color: #333; }
+        .leaflet-container { background: #1a1a1a; }
+        .leaflet-tile-pane { filter: invert(1) hue-rotate(180deg) brightness(0.95) contrast(0.9); }
+        
+        /* 震源地マーク */
+        .epicenter-icon {
+            color: #ff4d4d;
+            font-size: 48px;
+            font-weight: bold;
+            text-shadow: 0 0 5px black;
+            text-align: center;
+            line-height: 1;
+        }
+
+        /* 震度表示 */
+        .intensity-marker {
+            width: 32px;
+            height: 32px;
+            border-radius: 50%;
+            color: white;
+            font-weight: bold;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            border: 2px solid white;
+            box-shadow: 0 0 8px black;
+        }
+        .intensity-1 { background-color: #7f8c8d; }
+        .intensity-2 { background-color: #2980b9; }
+        .intensity-3 { background-color: #27ae60; }
+        .intensity-4 { background-color: #f1c40f; }
+        .intensity-5-minus { background-color: #e67e22; }
+        .intensity-5-plus { background-color: #d35400; }
+        .intensity-6-minus { background-color: #c0392b; }
+        .intensity-6-plus { background-color: #a51200; }
+        .intensity-7 { background-color: #8e44ad; }
+
+    </style>
+</head>
+<body class="p-4 md:p-8 min-h-screen">
+
+    <div class="grid grid-cols-1 md:grid-cols-4 md:grid-rows-[auto_1fr_1fr] gap-4 md:gap-6 h-[calc(100vh-2rem)] md:h-[calc(100vh-4rem)]">
+        <!-- Main UI Panels -->
+        <header id="time-panel" class="glass-panel p-4 md:p-6 flex items-center col-span-1 md:col-span-2">
+            <div id="datetime" class="w-full">
+                <p class="text-3xl md:text-4xl font-bold tracking-tighter" id="time">--:--:--</p>
+                <p class="text-sm md:text-base text-gray-300" id="date">----年--月--日 (---)</p>
+            </div>
+        </header>
+        <header id="weather-panel" class="glass-panel p-4 md:p-6 flex items-center justify-end col-span-1 md:col-span-2">
+            <div id="weather" class="text-right"></div>
+        </header>
+        <main id="main-news-panel" class="glass-panel p-6 md:col-span-2 custom-scrollbar">
+            <h2 class="text-xl font-bold mb-4 border-b border-gray-500 pb-2">主要ニュース</h2>
+            <div id="main-news-content"><p class="text-gray-400">ニュースを読み込んでいます...</p></div>
+        </main>
+        <aside id="stock-panel" class="glass-panel p-6 md:col-span-2 custom-scrollbar">
+            <h2 class="text-xl font-bold mb-4 border-b border-gray-500 pb-2">マーケット情報</h2>
+            <div id="stock-content"><p class="text-gray-400">価格情報を読み込んでいます...</p></div>
+        </aside>
+        <aside id="sub-news-panel" class="glass-panel p-6 md:col-span-2 custom-scrollbar">
+            <h2 class="text-xl font-bold mb-4 border-b border-gray-500 pb-2">その他のニュース</h2>
+            <ul id="sub-news-list" class="space-y-3"><li class="text-gray-400">ニュースを読み込んでいます...</li></ul>
+        </aside>
+        <footer id="earthquake-panel" class="glass-panel p-6 md:col-span-2 custom-scrollbar">
+            <h2 class="text-xl font-bold mb-4 border-b border-gray-500 pb-2">最新の地震情報</h2>
+            <div id="earthquake-content"><p class="text-gray-400">地震情報を読み込んでいます...</p></div>
+        </footer>
+    </div>
+    
+    <!-- Earthquake Alert Overlay -->
+    <div id="earthquake-alert" class="grid-cols-1 md:grid-cols-3">
+        <div id="alert-info" class="glass-panel p-8 col-span-1 flex flex-col justify-center">
+            <h2 class="text-4xl font-bold mb-6 text-red-400 border-b-2 border-red-400 pb-3">緊急地震速報</h2>
+            <div id="alert-details" class="space-y-3 text-lg"></div>
+        </div>
+        <div id="map" class="map-container col-span-1 md:col-span-2"></div>
+    </div>
+
+
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const timeEl = document.getElementById('time');
+            const dateEl = document.getElementById('date');
+            const weatherEl = document.getElementById('weather');
+            const mainNewsContentEl = document.getElementById('main-news-content');
+            const subNewsListEl = document.getElementById('sub-news-list');
+            const earthquakeContentEl = document.getElementById('earthquake-content');
+            const stockContentEl = document.getElementById('stock-content');
+            const earthquakeAlertEl = document.getElementById('earthquake-alert');
+            const alertDetailsEl = document.getElementById('alert-details');
+
+            const PROXY_URL = 'https://corsproxy.io/?';
+            let lastAlertedQuakeTime = '';
+            let map;
+
+            // ... (updateDateTime, prefectures, and updateWeather functions remain the same)
+            // 1. 日時表示
+            function updateDateTime() {
+                const now = new Date();
+                const year = now.getFullYear();
+                const month = String(now.getMonth() + 1).padStart(2, '0');
+                const day = String(now.getDate()).padStart(2, '0');
+                const week = ['日', '月', '火', '水', '木', '金', '土'][now.getDay()];
+                const hour = String(now.getHours()).padStart(2, '0');
+                const minute = String(now.getMinutes()).padStart(2, '0');
+                const second = String(now.getSeconds()).padStart(2, '0');
+
+                timeEl.textContent = `${hour}:${minute}:${second}`;
+                dateEl.textContent = `${year}年${month}月${day}日 (${week})`;
+            }
+            setInterval(updateDateTime, 1000);
+            updateDateTime();
+
+            // 2. 天気表示
+            const prefectures = [
+                { name: '北海道', code: '016000' }, { name: '青森県', code: '020000' }, { name: '岩手県', code: '030000' },
+                { name: '宮城県', code: '040000' }, { name: '秋田県', code: '050000' }, { name: '山形県', code: '060000' },
+                { name: '福島県', code: '070000' }, { name: '茨城県', code: '080000' }, { name: '栃木県', code: '090000' },
+                { name: '群馬県', code: '100000' }, { name: '埼玉県', code: '110000' }, { name: '千葉県', code: '120000' },
+                { name: '東京都', code: '130000' }, { name: '神奈川県', code: '140000' }, { name: '新潟県', code: '150000' },
+                { name: '富山県', code: '160000' }, { name: '石川県', code: '170000' }, { name: '福井県', code: '180000' },
+                { name: '山梨県', code: '190000' }, { name: '長野県', code: '200000' }, { name: '岐阜県', code: '210000' },
+                { name: '静岡県', code: '220000' }, { name: '愛知県', code: '230000' }, { name: '三重県', code: '240000' },
+                { name: '滋賀県', code: '250000' }, { name: '京都府', code: '260000' }, { name: '大阪府', code: '270000' },
+                { name: '兵庫県', code: '280000' }, { name: '奈良県', code: '290000' }, { name: '和歌山県', code: '300000' },
+                { name: '鳥取県', code: '310000' }, { name: '島根県', code: '320000' }, { name: '岡山県', code: '330000' },
+                { name: '広島県', code: '340000' }, { name: '山口県', code: '350000' }, { name: '徳島県', code: '360000' },
+                { name: '香川県', code: '370000' }, { name: '愛媛県', code: '380000' }, { name: '高知県', code: '390000' },
+                { name: '福岡県', code: '400000' }, { name: '佐賀県', code: '410000' }, { name: '長崎県', code: '420000' },
+                { name: '熊本県', code: '430000' }, { name: '大分県', code: '440000' }, { name: '宮崎県', code: '450000' },
+                { name: '鹿児島県', code: '460100' }, { name: '沖縄県', code: '471000' }
+            ];
+            let weatherIndex = 0;
+
+            async function updateWeather() {
+                if (weatherEl.firstChild && weatherEl.firstChild.nodeType === 1) {
+                    weatherEl.firstChild.classList.remove('fade-in');
+                    weatherEl.firstChild.classList.add('fade-out');
+                }
+
+                setTimeout(async () => {
+                    const pref = prefectures[weatherIndex];
+                    const originalUrl = `https://www.jma.go.jp/bosai/forecast/data/overview_forecast/${pref.code}.json`;
+                    const url = `${PROXY_URL}${originalUrl}`;
+                    
+                    try {
+                        const response = await fetch(url);
+                        if (!response.ok) throw new Error('気象情報を取得できませんでした。');
+                        const data = await response.json();
+                        
+                        const weather = data.text.split('。')[0] || '情報なし';
+                        
+                        let tempText = 'N/A';
+                        const originalTempUrl = `https://www.jma.go.jp/bosai/forecast/data/forecast/${pref.code}.json`;
+                        const tempUrl = `${PROXY_URL}${originalTempUrl}`;
+
+                        try {
+                            const tempResponse = await fetch(tempUrl);
+                            if(tempResponse.ok) {
+                                const tempData = await tempResponse.json();
+                                if (tempData[0] && tempData[0].timeSeries[2] && tempData[0].timeSeries[2].areas[0] && tempData[0].timeSeries[2].areas[0].temps[0]){
+                                    const currentTemp = tempData[0].timeSeries[2].areas[0].temps[0];
+                                    tempText = `${currentTemp}℃`;
+                                }
+                            }
+                        } catch (e) {
+                            console.error('気温データの取得に失敗:', e);
+                        }
+
+                        weatherEl.innerHTML = `
+                            <div class="fade-in">
+                                <p class="text-xl md:text-2xl font-bold">${pref.name}</p>
+                                <p class="text-sm md:text-base text-gray-300">${weather} / ${tempText}</p>
+                            </div>
+                        `;
+                        
+                    } catch (error) {
+                        weatherEl.innerHTML = `<div class="fade-in"><p class="text-xl font-bold">${pref.name}</p><p class="text-gray-400">情報取得失敗</p></div>`;
+                        console.error("Weather fetch error:", error);
+                    }
+                    
+                    weatherIndex = (weatherIndex + 1) % prefectures.length;
+                }, 800);
+            }
+            setInterval(updateWeather, 10000);
+            updateWeather();
+
+            // 3. ニュース表示
+            async function updateNews() {
+                const rssUrl = 'https://www.nhk.or.jp/rss/news/cat0.xml';
+                const proxyUrl = `${PROXY_URL}${rssUrl}`;
+                
+                try {
+                    const response = await fetch(proxyUrl);
+                    if (!response.ok) throw new Error('ニュースを取得できませんでした。');
+                    const text = await response.text();
+                    const parser = new DOMParser();
+                    const xml = parser.parseFromString(text, "application/xml");
+                    const items = xml.querySelectorAll("item");
+
+                    if (items.length > 0) {
+                        const mainItem = items[0];
+                        const mainTitle = mainItem.querySelector("title").textContent;
+                        const mainLink = mainItem.querySelector("link").textContent;
+                        const mainDescription = mainItem.querySelector("description").textContent;
+                        mainNewsContentEl.innerHTML = `
+                            <h3 class="text-2xl font-bold mb-2"><a href="${mainLink}" target="_blank" rel="noopener noreferrer" class="hover:text-blue-300 transition-colors">${mainTitle}</a></h3>
+                            <p class="text-gray-300">${mainDescription}</p>
+                        `;
+
+                        subNewsListEl.innerHTML = '';
+                        for (let i = 1; i < Math.min(items.length, 6); i++) {
+                            const item = items[i];
+                            const title = item.querySelector("title").textContent;
+                            const link = item.querySelector("link").textContent;
+                            const li = document.createElement('li');
+                            li.innerHTML = `<a href="${link}" target="_blank" rel="noopener noreferrer" class="hover:text-blue-300 transition-colors">${title}</a>`;
+                            subNewsListEl.appendChild(li);
+                        }
+                    }
+                } catch (error) {
+                    mainNewsContentEl.innerHTML = `<p class="text-red-400">${error.message}</p>`;
+                    subNewsListEl.innerHTML = `<li class="text-red-400">ニュースの読み込みに失敗しました。</li>`;
+                    console.error("News fetch error:", error);
+                }
+            }
+            setInterval(updateNews, 5 * 60 * 1000); // 5分ごとに更新
+            updateNews();
+
+            // ... (prefectureCoords and other helpers)
+            const prefectureCoords = {
+                '北海道': [43.06417, 141.34694], '青森県': [40.82444, 140.74], '岩手県': [39.70361, 141.1525], '宮城県': [38.26889, 140.87194], '秋田県': [39.71861, 140.1025], '山形県': [38.24056, 140.36333], '福島県': [37.75, 140.46778], '茨城県': [36.34139, 140.44667], '栃木県': [36.56583, 139.88361], '群馬県': [36.39111, 139.06083], '埼玉県': [35.85694, 139.645], '千葉県': [35.60472, 140.12333], '東京都': [35.68944, 139.69167], '神奈川県': [35.44778, 139.6425], '新潟県': [37.90222, 139.02361], '富山県': [36.69528, 137.21139], '石川県': [36.59444, 136.62556], '福井県': [36.06528, 136.22194], '山梨県': [35.66389, 138.56833], '長野県': [36.65139, 138.18111], '岐阜県': [35.39111, 136.72222], '静岡県': [34.97694, 138.38306], '愛知県': [35.18028, 136.90667], '三重県': [34.73028, 136.50861], '滋賀県': [35.00444, 135.86833], '京都府': [35.02139, 135.75556], '大阪府': [34.68639, 135.52], '兵庫県': [34.69139, 135.18306], '奈良県': [34.68528, 135.83278], '和歌山県': [34.22611, 135.1675], '鳥取県': [35.50361, 134.23833], '島根県': [35.47222, 133.05056], '岡山県': [34.66167, 133.935], '広島県': [34.39639, 132.45944], '山口県': [34.18583, 131.47139], '徳島県': [34.06583, 134.55944], '香川県': [34.34028, 134.04333], '愛媛県': [33.84167, 132.76611], '高知県': [33.55972, 133.53111], '福岡県': [33.60639, 130.41806], '佐賀県': [33.24944, 130.29889], '長崎県': [32.74472, 129.87361], '熊本県': [32.78972, 130.74167], '大分県': [33.23806, 131.6125], '宮崎県': [31.91111, 131.42389], '鹿児島県': [31.56028, 130.55806], '沖縄県': [26.2125, 127.68111]
+            };
+
+            function isIntensitySufficient(maxi) {
+                if (!maxi || typeof maxi !== 'string') return false;
+                const intensityValue = parseInt(maxi.charAt(0), 10);
+                return !isNaN(intensityValue) && intensityValue >= 3;
+            }
+
+            function getIntensityClass(intensity) {
+                const classMap = { '1': '1', '2': '2', '3': '3', '4': '4', '5-': '5-minus', '5+': '5-plus', '6-': '6-minus', '6+': '6-plus', '7': '7' };
+                return `intensity-${classMap[intensity] || '1'}`;
+            }
+
+            async function triggerEarthquakeAlert(quake) {
+                lastAlertedQuakeTime = quake.time;
+                earthquakeAlertEl.classList.add('visible');
+
+                // 詳細情報を取得
+                const detailUrl = `${PROXY_URL}https://www.jma.go.jp/bosai/quake/data/${quake.json}`;
+                let detailData;
+                try {
+                    const response = await fetch(detailUrl);
+                    if(!response.ok) throw new Error("詳細情報の取得に失敗");
+                    detailData = await response.json();
+                } catch(e) {
+                    console.error("Failed to fetch quake details", e);
+                    alertDetailsEl.innerHTML = `<p class="text-red-400">詳細情報を取得できませんでした。</p>`;
+                    setTimeout(() => earthquakeAlertEl.classList.remove('visible'), 5000);
+                    return;
+                }
+                
+                const eventInfo = detailData.Head.Title;
+                const hypocenter = detailData.Body.Earthquake.Hypocenter.Area.Name;
+                const magnitude = detailData.Body.Earthquake.Magnitude.replace(/^M/,'');
+                const depth = detailData.Body.Earthquake.Hypocenter.Area.Coordinate.replace('/','').replace('km','');
+                const time = new Date(detailData.Head.TargetDateTime).toLocaleString('ja-JP');
+                const maxIntensity = detailData.Body.Intensity.Observation.MaxInt;
+                const coordsStr = detailData.Body.Earthquake.Hypocenter.Area.Coordinate.match(/([+-][0-9.]+)/g);
+                const lat = parseFloat(coordsStr[0]);
+                const lon = parseFloat(coordsStr[1]);
+
+                alertDetailsEl.innerHTML = `
+                    <p><span class="font-bold">震源地:</span> <span class="text-2xl">${hypocenter}</span></p>
+                    <p><span class="font-bold">マグニチュード:</span> <span class="text-2xl">${magnitude}</span></p>
+                    <p><span class="font-bold">深さ:</span> <span class="text-2xl">${depth}km</span></p>
+                    <p><span class="font-bold">発生時刻:</span> <span class="text-2xl">${time}</span></p>
+                    <p><span class="font-bold">最大震度:</span> <span class="text-2xl">${maxIntensity}</span></p>
+                `;
+
+                // マップの初期化
+                if (map) map.remove();
+                map = L.map('map').setView([lat, lon], 6);
+                L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+                    attribution: '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors'
+                }).addTo(map);
+
+                // 震源地マーク
+                const epicenterIcon = L.divIcon({
+                    className: 'epicenter-icon',
+                    html: '✕',
+                    iconSize: [48, 48],
+                });
+                L.marker([lat, lon], {icon: epicenterIcon}).addTo(map);
+
+                // 各地の震度
+                detailData.Body.Intensity.Observation.Pref.forEach(pref => {
+                    pref.Area.forEach(area => {
+                        if(prefectureCoords[area.Name]) {
+                             const intensityIcon = L.divIcon({
+                                className: `intensity-marker ${getIntensityClass(area.MaxInt)}`,
+                                html: `<span>${area.MaxInt.replace('-', '弱').replace('+', '強')}</span>`
+                            });
+                             L.marker(prefectureCoords[area.Name], {icon: intensityIcon}).addTo(map);
+                        }
+                    });
+                });
+
+
+                setTimeout(() => {
+                    earthquakeAlertEl.classList.remove('visible');
+                }, 20000); // 20秒後に非表示
+            }
+
+            // 4. 地震情報
+            async function updateEarthquakeInfo() {
+                const originalUrl = 'https://www.jma.go.jp/bosai/quake/data/list.json';
+                const url = `${PROXY_URL}${originalUrl}`;
+
+                try {
+                    const response = await fetch(url);
+                    if (!response.ok) throw new Error('地震情報を取得できませんでした。');
+                    const data = await response.json();
+                    
+                    if (data && data.length > 0) {
+                        const latestQuake = data[0];
+                        
+                        // 震度3以上の新しい地震があればアラート
+                        if (latestQuake && latestQuake.time > lastAlertedQuakeTime && isIntensitySufficient(latestQuake.maxi)) {
+                            triggerEarthquakeAlert(latestQuake);
+                        }
+
+                        const recentQuakes = data.slice(0, 5);
+                        let htmlContent = '';
+                        recentQuakes.forEach(quake => {
+                            const time = quake?.time ? new Date(quake.time).toLocaleString('ja-JP') : '時刻不明';
+                            const hypocenter = quake?.hypo?.name || '情報なし';
+                            const magnitude = quake?.mag || 'N/A';
+                            const maxIntensity = quake?.maxi || '情報なし';
+                            
+                            htmlContent += `
+                                <div class="py-2 border-b border-white/10 last:border-none last:pb-0">
+                                    <p><span class="font-bold">発生時刻:</span> ${time}</p>
+                                    <p><span class="font-bold">震源地:</span> ${hypocenter}</p>
+                                    <p><span class="font-bold">M:</span> ${magnitude} | <span class="font-bold">最大震度:</span> ${maxIntensity}</p>
+                                </div>
+                            `;
+                        });
+                        earthquakeContentEl.innerHTML = htmlContent;
+                    } else {
+                        earthquakeContentEl.innerHTML = `<p>現在、新しい地震情報はありません。</p>`;
+                    }
+                } catch (error) {
+                    earthquakeContentEl.innerHTML = `<p class="text-red-400">${error.message}</p>`;
+                    console.error("Earthquake fetch error:", error);
+                }
+            }
+            setInterval(updateEarthquakeInfo, 60 * 1000); // 1分ごとに更新
+            updateEarthquakeInfo();
+
+            // 5. マーケット情報 (暗号資産で代替)
+            async function updateStockInfo() {
+                const url = `${PROXY_URL}https://api.coingecko.com/api/v3/simple/price?ids=bitcoin,ethereum,solana&vs_currencies=jpy&include_24hr_change=true`;
+                try {
+                    const response = await fetch(url);
+                    if (!response.ok) throw new Error('価格情報を取得できませんでした。');
+                    const data = await response.json();
+                    
+                    const formatChange = (change) => {
+                        if (change == null) return { text: '', color: 'text-gray-400' };
+                        const isPositive = change >= 0;
+                        const color = isPositive ? 'text-green-400' : 'text-red-400';
+                        const sign = isPositive ? '+' : '';
+                        const text = `${sign}${change.toFixed(2)}%`;
+                        return { text, color };
+                    };
+
+                    const btcChange = formatChange(data.bitcoin.jpy_24h_change);
+                    const ethChange = formatChange(data.ethereum.jpy_24h_change);
+                    const solChange = formatChange(data.solana.jpy_24h_change);
+
+                    stockContentEl.innerHTML = `
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-4 text-center">
+                            <div>
+                                <p class="text-lg font-bold text-orange-400">Bitcoin</p>
+                                <p class="text-2xl font-mono">¥${data.bitcoin.jpy.toLocaleString()}</p>
+                                <p class="text-sm font-mono ${btcChange.color}">${btcChange.text} (24h)</p>
+                            </div>
+                            <div>
+                                <p class="text-lg font-bold text-blue-400">Ethereum</p>
+                                <p class="text-2xl font-mono">¥${data.ethereum.jpy.toLocaleString()}</p>
+                                <p class="text-sm font-mono ${ethChange.color}">${ethChange.text} (24h)</p>
+                            </div>
+                            <div>
+                                <p class="text-lg font-bold text-purple-400">Solana</p>
+                                <p class="text-2xl font-mono">¥${data.solana.jpy.toLocaleString()}</p>
+                                <p class="text-sm font-mono ${solChange.color}">${solChange.text} (24h)</p>
+                            </div>
+                        </div>
+                    `;
+                } catch (error) {
+                    stockContentEl.innerHTML = `<p class="text-red-400">${error.message}</p>`;
+                    console.error("Stock fetch error:", error);
+                }
+            }
+            setInterval(updateStockInfo, 60 * 1000); // 1分ごとに更新
+            updateStockInfo();
+        });
+    </script>
+</body>
+</html>
+    
+  </body>
+  
+</html>
